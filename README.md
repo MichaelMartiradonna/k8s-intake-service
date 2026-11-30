@@ -1,6 +1,8 @@
 # Kubernetes Self-Healing Intake Validation Service (`kind` + GitHub Actions, $0)
 
-A containerized, fail-closed client intake validation API deployed to Kubernetes with multi-replica self-healing, `liveness` and `readiness` probes, CPU/memory requests and limits, `ConfigMap`/`Secret` separation, CPU-driven `HorizontalPodAutoscaler`, and least-privilege `NetworkPolicy` — verified automatically in GitHub Actions on a `$0` `kind` cluster (avoiding `$72/mo` managed EKS control-plane fees).
+A containerized, fail-closed client intake validation API configured for Kubernetes with multi-replica self-healing, `liveness` and `readiness` probes, CPU/memory requests and limits, `ConfigMap`/`Secret` separation, CPU-driven `HorizontalPodAutoscaler`, and least-privilege `NetworkPolicy` — paired with a `$0` GitHub Actions `kind` CI workflow (avoiding `$72/mo` managed EKS control-plane fees).
+
+> **Verification status:** Python unit/HTTP tests (`13` tests) and offline `kubectl kustomize` manifest checks pass locally. The Docker container smoke test and GitHub Actions `kind` cluster workflow have not been executed yet (pending Docker/GitHub push).
 
 ## Architecture
 
@@ -15,7 +17,7 @@ flowchart LR
     CM --> P2
 ```
 
-## Production Hardening Demonstrated
+## Manifest Hardening Included
 
 | Manifest | What It Proves |
 |---|---|
@@ -29,7 +31,7 @@ flowchart LR
 ## Local Verification (Docker + Python)
 
 ```powershell
-# 1. Run Python unit + live HTTP tests (6 tests)
+# 1. Run Python unit, live-HTTP, and offline kustomize manifest tests (13 tests)
 python -m unittest discover -s app -p "test_*.py" -v
 
 # 2. Build hardened image and run read-only rootfs container smoke test

@@ -8,4 +8,4 @@ data:
   PORT: "8080"
   MAX_NOTES_LENGTH: "500"
   REQUIRE_API_KEY: "true"
-  ENABLE_LOAD_TEST: "true"
+  ENABLE_LOAD_TEST: "false"

@@ -10,28 +10,17 @@ spec:
     - Ingress
     - Egress
 ---
-# 2. Allow ONLY pods labeled `role: intake-caller` to reach `app: intake-api` on TCP 8080,
-#    and allow only DNS egress (UDP/TCP 53 to kube-system).
+# 2. Allow DNS egress (UDP/TCP 53 to kube-system) for namespace pods so unauthorized-client
+#    tests prove the TCP 8080 ingress allowlist blocks traffic (not DNS lookup failure).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-intake-api-least-privilege
+  name: allow-namespace-dns-egress
   namespace: intake-api
 spec:
-  podSelector:
-    matchLabels:
-      app: intake-api
+  podSelector: {}
   policyTypes:
-    - Ingress
     - Egress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              role: intake-caller
-      ports:
-        - protocol: TCP
-          port: 8080
   egress:
     - to:
         - namespaceSelector:
@@ -43,7 +32,28 @@ spec:
         - protocol: TCP
           port: 53
 ---
-# 3. Allow authorized callers (`role: intake-caller`) to send egress to `app: intake-api:8080` and DNS.
+# 3. Allow ONLY pods labeled `role: intake-caller` to reach `app: intake-api` on TCP 8080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intake-api-least-privilege
+  namespace: intake-api
+spec:
+  podSelector:
+    matchLabels:
+      app: intake-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              role: intake-caller
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# 4. Allow authorized callers (`role: intake-caller`) to send egress to `app: intake-api:8080`.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -63,12 +73,3 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53

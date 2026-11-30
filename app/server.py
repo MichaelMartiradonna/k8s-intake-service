@@ -22,7 +22,10 @@ import secrets
 import signal
 import socket
 import sys
+import threading
 import urllib.parse
+
+MAX_BODY_BYTES = 65536
 
 
 ALLOWED_SERVICES = (
@@ -270,8 +273,20 @@ def make_handler(config: RuntimeConfig):
                 if not config.enable_load_test:
                     self._send_json(404, {"error": "Load test endpoint is disabled."})
                     return
+                if config.require_api_key:
+                    provided = self.headers.get("X-API-Key", "")
+                    if not config.api_key or not hmac.compare_digest(provided, config.api_key):
+                        self._send_json(
+                            401,
+                            {"status": "unauthorized", "error": "Missing or invalid X-API-Key header."},
+                        )
+                        return
                 qs = urllib.parse.parse_qs(parsed.query)
-                rounds = int(qs.get("rounds", ["25000"])[0])
+                try:
+                    rounds = int(qs.get("rounds", ["25000"])[0])
+                except ValueError:
+                    self._send_json(400, {"error": "rounds query parameter must be an integer."})
+                    return
                 token = burn_cpu(rounds)
                 self._send_json(200, {"status": "ok", "pod": config.pod_name, "rounds": rounds, "digest": token})
                 return
@@ -284,7 +299,22 @@ def make_handler(config: RuntimeConfig):
                 self._send_json(404, {"error": f"Route not found: {parsed.path}"})
                 return
 
-            length = int(self.headers.get("Content-Length", "0"))
+            raw_len = self.headers.get("Content-Length", "0")
+            try:
+                length = int(raw_len)
+            except ValueError:
+                self._send_json(400, {"status": "rejected", "error": "Content-Length must be an integer."})
+                return
+            if length < 0:
+                self._send_json(400, {"status": "rejected", "error": "Content-Length must be non-negative."})
+                return
+            if length > MAX_BODY_BYTES:
+                self._send_json(
+                    413,
+                    {"status": "rejected", "error": f"Payload exceeds max size of {MAX_BODY_BYTES} bytes."},
+                )
+                return
+
             raw = self.rfile.read(length) if length > 0 else b""
 
             if config.require_api_key:
@@ -341,14 +371,21 @@ def make_handler(config: RuntimeConfig):
     return IntakeApiHandler
 
 
+def request_graceful_shutdown(config: RuntimeConfig, server: http.server.ThreadingHTTPServer) -> threading.Thread:
+    """Mark pod not-ready and call server.shutdown() off the serving thread to avoid SIGTERM deadlock."""
+    config.ready = False
+    stopper = threading.Thread(target=server.shutdown, name="sigterm-shutdown", daemon=True)
+    stopper.start()
+    return stopper
+
+
 def main() -> int:
     port = int(os.environ.get("PORT", "8080"))
     config = RuntimeConfig()
     server = http.server.ThreadingHTTPServer(("0.0.0.0", port), make_handler(config))
 
     def handle_sigterm(_signum, _frame) -> None:
-        config.ready = False
-        server.shutdown()
+        request_graceful_shutdown(config, server)
 
     signal.signal(signal.SIGTERM, handle_sigterm)
     print(f"k8s-intake-service listening on 0.0.0.0:{port} (pod={config.pod_name})", flush=True)

@@ -60,23 +60,31 @@ else
 fi
 kubectl -n "$NS" delete pod rogue-client --ignore-not-found
 
-echo "=== 4. Self-Healing Proof: delete one pod and verify Deployment restores 2/2 ready replicas ==="
+echo "=== 4. Self-Healing Proof: delete one pod and verify Deployment replaces it with 2/2 ready ==="
 VICTIM=$(kubectl -n "$NS" get pods -l app=intake-api -o jsonpath='{.items[0].metadata.name}')
 echo "Deleting pod $VICTIM ..."
-kubectl -n "$NS" delete pod "$VICTIM"
+kubectl -n "$NS" delete pod "$VICTIM" --wait=true
 kubectl -n "$NS" rollout status deployment/intake-api --timeout=90s
+if kubectl -n "$NS" get pod "$VICTIM" >/dev/null 2>&1; then
+  echo "FAIL: deleted pod $VICTIM still exists!" >&2
+  exit 1
+fi
 READY_COUNT=$(kubectl -n "$NS" get deployment intake-api -o jsonpath='{.status.readyReplicas}')
-echo "Ready replicas after pod kill: $READY_COUNT"
+echo "Ready replicas after pod replacement: $READY_COUNT"
 test "$READY_COUNT" -ge 2
 
-echo "=== 5. HorizontalPodAutoscaler Load Test (expect scale-up from 2 -> 3+ replicas) ==="
-# Drive concurrent CPU load through the authorized pod
-kubectl -n "$NS" exec authorized-client -- sh -c '
+echo "=== 5. HorizontalPodAutoscaler Load Test (enable /work for CI test, expect 2 -> 3+ replicas) ==="
+kubectl -n "$NS" patch configmap intake-api-config --type merge -p '{"data":{"ENABLE_LOAD_TEST":"true"}}'
+kubectl -n "$NS" rollout restart deployment/intake-api
+kubectl -n "$NS" rollout status deployment/intake-api --timeout=90s
+
+# Drive concurrent CPU load through the authorized pod (authenticated with X-API-Key)
+kubectl -n "$NS" exec authorized-client -- sh -c "
   for w in 1 2 3 4 5 6; do
-    (for i in $(seq 1 80); do curl -s "http://intake-api/work?rounds=120000" >/dev/null; done) &
+    (for i in \$(seq 1 80); do curl -s -H 'X-API-Key: ${API_KEY}' 'http://intake-api/work?rounds=120000' >/dev/null; done) &
   done
   wait
-' &
+" &
 LOAD_PID=$!
 
 SCALED=0

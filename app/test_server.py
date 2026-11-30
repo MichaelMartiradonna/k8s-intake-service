@@ -139,10 +139,33 @@ class LiveHttpTests(unittest.TestCase):
         self.assertEqual(body["status"], "accepted")
         self.assertEqual(body["handled_by_pod"], "test-pod-01")
 
-    def test_work_endpoint_for_hpa_load_testing(self):
-        code, body = self._req("GET", "/work?rounds=100")
+    def test_work_endpoint_requires_api_key_and_rejects_bad_rounds(self):
+        code, _ = self._req("GET", "/work?rounds=100")
+        self.assertEqual(code, 401)
+
+        code, body = self._req("GET", "/work?rounds=100", headers={"X-API-Key": "test-secret-key"})
         self.assertEqual(code, 200)
         self.assertEqual(body["rounds"], 100)
+
+        code, _ = self._req("GET", "/work?rounds=notanumber", headers={"X-API-Key": "test-secret-key"})
+        self.assertEqual(code, 400)
+
+    def test_rejects_oversized_body_413(self):
+        big = {"full_name": "A" * (server.MAX_BODY_BYTES + 100)}
+        code, _ = self._req("POST", "/validate", big, headers={"X-API-Key": "test-secret-key"})
+        self.assertEqual(code, 413)
+
+    def test_graceful_shutdown_helper_stops_server_without_deadlock(self):
+        cfg = server.RuntimeConfig()
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(cfg))
+        serve_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        serve_thread.start()
+        stopper = server.request_graceful_shutdown(cfg, httpd)
+        stopper.join(timeout=3)
+        serve_thread.join(timeout=3)
+        httpd.server_close()
+        self.assertFalse(cfg.ready)
+        self.assertFalse(serve_thread.is_alive())
 
 
 if __name__ == "__main__":
