@@ -1,0 +1,8 @@
+.git
+.github
+k8s
+scripts
+app/test_server.py
+__pycache__
+*.pyc
+README.md

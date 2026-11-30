@@ -1,0 +1,74 @@
+name: Kubernetes Self-Healing & HPA CI (kind)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unit-and-container-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python unit & live-HTTP tests
+        run: python -m unittest discover -s app -p "test_*.py" -v
+
+      - name: Build hardened Docker image and smoke-test container
+        run: |
+          docker build -t k8s-intake-service:local .
+          docker run -d --name intake-smoke -p 18080:8080 \
+            -e REQUIRE_API_KEY=true \
+            -e INTAKE_API_KEY=smoke-key \
+            --read-only \
+            k8s-intake-service:local
+          sleep 2
+          curl -sf http://127.0.0.1:18080/healthz
+          curl -sf http://127.0.0.1:18080/readyz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/validate -H 'Content-Type: application/json' -d '{}')" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/validate -H 'Content-Type: application/json' -H 'X-API-Key: smoke-key' -d '{"full_name":"Jordan Example","email":"jordan@example.com","phone":"312-555-0142","service_type":"physical_therapy","preferred_date":"2030-01-15"}')" = "201"
+          docker rm -f intake-smoke
+
+  kind-e2e:
+    runs-on: ubuntu-latest
+    needs: unit-and-container-tests
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t k8s-intake-service:local .
+
+      - name: Create kind cluster (Calico CNI for real NetworkPolicy enforcement)
+        uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: intake-ci
+          config: k8s/kind-config.yaml
+          wait: 60s
+
+      - name: Install Calico CNI and wait for nodes Ready
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.29.1/manifests/calico.yaml
+          kubectl -n kube-system rollout status daemonset/calico-node --timeout=180s
+          kubectl wait --for=condition=Ready nodes --all --timeout=120s
+
+      - name: Install metrics-server for HorizontalPodAutoscaler
+        run: |
+          kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
+          kubectl -n kube-system patch deployment metrics-server \
+            --type='json' \
+            -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+          kubectl -n kube-system rollout status deployment/metrics-server --timeout=120s
+
+      - name: Load image into kind cluster
+        run: kind load docker-image k8s-intake-service:local --name intake-ci
+
+      - name: Run full Kubernetes verification (rollout, probes, NetworkPolicy, self-healing, HPA load test)
+        run: bash scripts/verify_kind.sh

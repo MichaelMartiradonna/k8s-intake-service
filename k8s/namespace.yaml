@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: intake-api
+  labels:
+    app.kubernetes.io/part-of: k8s-intake-service
+    pod-security.kubernetes.io/enforce: restricted

@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+.env.*
+k8s/secret.local.yaml
+.DS_Store
+Thumbs.db

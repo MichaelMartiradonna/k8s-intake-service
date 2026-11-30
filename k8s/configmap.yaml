@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: intake-api-config
+  namespace: intake-api
+data:
+  APP_ENV: "kind-demo"
+  PORT: "8080"
+  MAX_NOTES_LENGTH: "500"
+  REQUIRE_API_KEY: "true"
+  ENABLE_LOAD_TEST: "true"
