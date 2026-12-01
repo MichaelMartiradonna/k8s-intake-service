@@ -2,7 +2,7 @@
 
 A containerized, fail-closed client intake validation API configured for Kubernetes with multi-replica self-healing, `liveness` and `readiness` probes, CPU/memory requests and limits, `ConfigMap`/`Secret` separation, CPU-driven `HorizontalPodAutoscaler`, and least-privilege `NetworkPolicy` — paired with a `$0` GitHub Actions `kind` CI workflow (avoiding `$72/mo` managed EKS control-plane fees).
 
-> **Verification status:** Python unit/HTTP tests (`12` tests) and offline `kubectl kustomize` manifest checks pass locally. The Docker container smoke test and GitHub Actions `kind` cluster workflow have not been executed yet (pending Docker/GitHub push).
+> **Verified in GitHub Actions CI ([run #46701689410](https://github.com/MichaelMartiradonna/k8s-intake-service/actions/runs/46701689410)):** Both jobs passed on `main` — `unit-and-container-tests` (`12` Python unit/HTTP/kustomize tests + hardened read-only rootfs Docker container smoke test, `18s`) and `kind-e2e` (live `kind` cluster with Calico CNI + `metrics-server`, proving `/healthz`/`/readyz` probes, `401`/`201`/`400` API auth, Calico `NetworkPolicy` blocking an unlabeled pod with curl exit `28`, pod-kill self-healing back to `2/2` ready in `3s`, and HPA scaling `2 -> 4` `1/1 Running` pods at `344%/50%` CPU, `5m01s`).
 
 ## Architecture
 
