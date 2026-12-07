@@ -101,6 +101,7 @@ class LiveHttpTests(unittest.TestCase):
         hdrs = {"Content-Type": "application/json", **(headers or {})}
         req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
         try:
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  # local 127.0.0.1 test server only
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
